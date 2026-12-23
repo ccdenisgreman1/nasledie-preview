@@ -50,13 +50,13 @@ src='/nasledie-preview/wp-content/themes/nasledie/cdn/t-static/tild6434-6666-443
 alt='' imgfield='tn_img_1788885185816'
 /> </a> </div> </div> </div> <script>t_onReady(function() {t_onFuncLoad('t396_init',function() {t396_init('6784813901');});});</script> <!-- /T396 --> </div> <div id="rec6784764001" class="r t-rec t-screenmax-480px uc-dark" data-record-type="nsl-hero" data-screen-max="480px">
 <!-- Доработка 23.12.2026 по видео Хельги (research/2026-12-23-feedback-villa-hero.md):
-     фото закреплено на экране, название и характеристики внизу первого экрана,
-     текст идёт поверх фото, после текста фиксированный отступ — одинаково на любом телефоне.
+     название и характеристики внизу первого экрана, ниже текст; фото на всю высоту блока
+     и едет вместе с текстом (уточнение Хельги, сообщение 342442), после текста фиксированный отступ.
      Размеры сняты с оригинала на 440×956 (iPhone 16 Pro Max): там блок совпадает с макетом. -->
 <style>
-#rec6784764001 .nsl-hero{--pad-x:18px;--rhythm:50px;position:relative;clip-path:inset(0);background:#302b29;color:#f2f0f0;font-family:var(--t-text-font,'SuisseIntl'),Arial,sans-serif}
-/* фото закреплено на экране, секция обрезает его по своим границам (clip-path): sticky не работает из-за overflow:hidden у #allrecords Tilda */
-#rec6784764001 .nsl-hero__bg{position:fixed;top:0;left:0;width:100%;height:100vh;height:100lvh;overflow:hidden;z-index:0}
+#rec6784764001 .nsl-hero{--pad-x:18px;--rhythm:50px;position:relative;background:#302b29;color:#f2f0f0;font-family:var(--t-text-font,'SuisseIntl'),Arial,sans-serif}
+/* фото занимает всю высоту блока и едет вместе с текстом */
+#rec6784764001 .nsl-hero__bg{position:absolute;inset:0;overflow:hidden;z-index:0}
 #rec6784764001 .nsl-hero__bg img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 50%;display:block}
 #rec6784764001 .nsl-hero__bg::after{content:"";position:absolute;inset:0;background:#302b29;opacity:.6}
 #rec6784764001 .nsl-hero__first{position:relative;z-index:1;box-sizing:border-box;height:100vh;height:100svh;min-height:480px;display:flex;flex-direction:column;justify-content:flex-end;padding:0 var(--pad-x) var(--rhythm)}
