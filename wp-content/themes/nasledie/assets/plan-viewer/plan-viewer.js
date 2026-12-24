@@ -1,6 +1,6 @@
 /* Просмотр планировки на весь экран с приближением, по принципу карт.
-   Разметка: <div data-nsl-plan="…/plans/имя/plan.json">. Папку делает site/tools/plan_from_pdf.js из векторного PDF.
-   На экране один canvas размером с экран. Каждый кадр рисуется из слоёв: base.webp (весь план, 4096 px)
+   Разметка: <div data-nsl-plan="…/plans/имя/plan.json" style="background-image:…page.webp">. Папку делает site/tools/plan_from_pdf.js из векторного PDF.
+   На экране один canvas размером с экран. Каждый кадр рисуется из слоёв: page.webp (1680 px), base.webp (4096 px)
    и плитки 8192 / 16384 px. Берётся слой не грубее экрана, а приближение ограничено самым подробным слоем,
    поэтому план не бывает растянут и пикселей не видно. Соседние плитки грузятся заранее. */
 (function () {
@@ -22,8 +22,8 @@
   function getPlan(url) {
     if (!plans[url]) {
       var dir = url.replace(/[^\/]*$/, '');
-      plans[url] = Promise.all([fetch(url).then(function (r) { if (!r.ok) throw new Error(r.status + ' ' + url); return r.json(); }), image(dir + 'base.webp')])
-        .then(function (a) { return { dir: dir, meta: a[0], base: a[1], tiles: new Map() }; });
+      plans[url] = Promise.all([fetch(url).then(function (r) { if (!r.ok) throw new Error(r.status + ' ' + url); return r.json(); }), image(dir + 'base.webp'), image(dir + 'page.webp')])
+        .then(function (a) { return { dir: dir, meta: a[0], base: a[1], page: a[2], tiles: new Map() }; });
       plans[url].catch(function () { delete plans[url]; });
     }
     return plans[url];
@@ -81,7 +81,8 @@
       if (!plan) return;
       g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
       var ox = x * D, oy = y * D, w = pw * s * D, h = ph * s * D, Ls = plan.meta.levels, miss = 0, lv = 0;
-      g.drawImage(plan.base, ox, oy, w, h);
+      // крупную картинку сильно не уменьшаем: тонкие линии рвутся
+      g.drawImage(w <= plan.meta.page.w ? plan.page : plan.base, ox, oy, w, h);
       while (lv < Ls.length - 1 && Ls[lv].w < w * 0.995) lv++;
       if (lv) {
         var L = Ls[lv], T = plan.meta.tile, k = w / L.w, cols = Math.ceil(L.w / T), rows = Math.ceil(L.h / T);
@@ -204,5 +205,22 @@
     });
     document.querySelectorAll('[data-nsl-plan]').forEach(function (el) { io.observe(el); });
   }
+  // страницу приближают пальцами, не открывая план: на месте меньшей картинки ставим base.webp
+  function pageZoom() {
+    var big = window.visualViewport.scale > 1.3;
+    document.querySelectorAll('[data-nsl-plan]').forEach(function (el) {
+      if (big === !!el.nslBig) return;
+      if (!big) { el.nslBig = false; el.style.backgroundImage = el.nslBg; return; }
+      if (el.nslWait) return;
+      el.nslWait = true;
+      getPlan(el.getAttribute('data-nsl-plan')).then(function (p) {
+        el.nslWait = false;
+        if (el.nslBig || window.visualViewport.scale <= 1.3) return;
+        el.nslBig = true; el.nslBg = el.style.backgroundImage;
+        el.style.backgroundImage = 'url("' + p.base.src + '")';
+      }, function () { el.nslWait = false; });
+    });
+  }
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', pageZoom);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', warm); else warm();
 })();
