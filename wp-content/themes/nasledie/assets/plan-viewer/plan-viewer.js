@@ -1,32 +1,31 @@
-/* Просмотр планировки из PDF.
-   Разметка: <div data-nsl-plan="…/plan.pdf" data-nsl-plan-preview="…/plan.png">.
-   Клик открывает план на весь экран. Сразу видна картинка-превью, затем PDF рисуется поверх (pdf.js).
-   После каждого приближения видимая часть перерисовывается из вектора, поэтому линии остаются чёткими.
-   pdf.js и сам PDF загружаются только после клика. */
+/* Просмотр планировки на весь экран с приближением.
+   Разметка: <div data-nsl-plan="…/plan.webp" data-nsl-plan-preview="…/plan.png">.
+   plan.webp — большая чёткая картинка (4096 px), сделана из векторного PDF: site/tools/plan_from_pdf.js.
+   Она рисуется в canvas один раз. При движении и приближении ничего не перерисовывается, поэтому
+   размытых краёв нет. Не заменять canvas на <img>: браузер размывает увеличенный через transform <img>.
+   Картинка загружается заранее, когда план появляется на экране. */
 (function () {
   if (window.nslPlanViewer) return;
   window.nslPlanViewer = true;
-  var BASE = document.currentScript.src.replace(/plan-viewer\/plan-viewer\.js.*$/, '');
-  var MAX = 10, STEP = 3, libP = null, docs = {};
+  var MAX = 4, STEP = 2.5, HINT = 'Нажмите на план или разведите пальцы, чтобы приблизить', drawn = {};
 
   function icon(d) { return '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="' + d + '"/></svg>'; }
 
-  function lib() {
-    return libP || (libP = new Promise(function (ok, no) {
-      var s = document.createElement('script');
-      s.src = BASE + 'pdfjs/pdf.min.js';
-      s.onload = function () { window.pdfjsLib.GlobalWorkerOptions.workerSrc = BASE + 'pdfjs/pdf.worker.min.js'; ok(window.pdfjsLib); };
-      s.onerror = function () { libP = null; no(new Error('pdf.js не загрузился')); };
-      document.head.appendChild(s);
-    }));
-  }
-  function getPage(url) {
-    if (!docs[url]) {
-      docs[url] = lib().then(function (l) { return l.getDocument({ url: url, isEvalSupported: false, disableRange: true }).promise; })
-        .then(function (d) { return d.getPage(1); });
-      docs[url].catch(function () { delete docs[url]; });
+  function getPlan(url) {
+    if (!drawn[url]) {
+      drawn[url] = new Promise(function (ok, no) {
+        var im = new Image();
+        im.onload = function () {
+          var c = document.createElement('canvas');
+          c.width = im.naturalWidth; c.height = im.naturalHeight;
+          c.getContext('2d').drawImage(im, 0, 0);
+          ok(c);
+        };
+        im.onerror = function () { delete drawn[url]; no(new Error('не загрузилась ' + url)); };
+        im.src = url;
+      });
     }
-    return docs[url];
+    return drawn[url];
   }
 
   function open(el) {
@@ -35,15 +34,15 @@
     root.className = 'nsl-pv';
     root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-label', 'Планировка');
     root.innerHTML = '<div class="nsl-pv__stage"><img alt=""></div>' +
-      '<p class="nsl-pv__hint">Нажмите на план или разведите пальцы, чтобы приблизить</p>' +
+      '<p class="nsl-pv__hint">Загружаю план…</p>' +
       '<div class="nsl-pv__bar"><button type="button" data-a="close" aria-label="Закрыть">' + icon('M3 3l12 12M15 3L3 15') + '</button></div>' +
       '<div class="nsl-pv__zoom"><button type="button" data-a="in" aria-label="Приблизить">' + icon('M9 2v14M2 9h14') + '</button>' +
       '<button type="button" data-a="out" aria-label="Отдалить">' + icon('M2 9h14') + '</button></div>';
     var stage = root.firstChild, img = stage.firstChild, hint = root.querySelector('.nsl-pv__hint');
     var bIn = root.querySelector('[data-a=in]'), bOut = root.querySelector('[data-a=out]');
-    var W, H, pw, ph, s = 1, x = 0, y = 0, page = null, canvas = null, task = null, timer = 0, anim = 0, closed = false;
+    var W, H, pw, ph, s = 1, x = 0, y = 0, ready = false, anim = 0, closed = false;
     var ratio = 1.47;
-    img.onload = function () { if (!page) { ratio = img.naturalWidth / img.naturalHeight; layout(); } };
+    img.onload = function () { if (!ready) { ratio = img.naturalWidth / img.naturalHeight; layout(); } };
     img.src = el.getAttribute('data-nsl-plan-preview');
     document.body.appendChild(root);
     var html = document.documentElement, oldOv = html.style.overflow;
@@ -62,13 +61,13 @@
       W = root.clientWidth; H = root.clientHeight;
       pw = Math.min(W, H * ratio); ph = pw / ratio;
       stage.style.width = pw + 'px'; stage.style.height = ph + 'px';
-      clamp(); draw(); later(0);
+      clamp(); draw();
     }
     function zoomAt(ns, cx, cy) {
       ns = Math.max(1, Math.min(MAX, ns));
       x = cx - (cx - x) * ns / s; y = cy - (cy - y) * ns / s; s = ns;
       clamp(); draw();
-      if (s > 1) hint.classList.add('is-off');
+      if (s > 1 && ready) hint.classList.add('is-off');
     }
     function zoomTo(ns, cx, cy) {
       cancelAnimationFrame(anim);
@@ -79,46 +78,27 @@
         if (t && !t0) t0 = t;
         var k = t ? Math.min(1, (t - t0) / 220) : 0;
         zoomAt(from * Math.pow(ns / from, 1 - Math.pow(1 - k, 3)), cx, cy);
-        if (k < 1) anim = requestAnimationFrame(tick); else later(0);
+        if (k < 1) anim = requestAnimationFrame(tick);
       })(0);
     }
 
-    // видимая часть рисуется из PDF в отдельный canvas и подменяет прежний, когда готова
-    function later(ms) { clearTimeout(timer); timer = setTimeout(render, ms); }
-    function render() {
-      if (!page || closed) return;
-      if (task) task.cancel();
-      var d = Math.min(3, window.devicePixelRatio || 1), c = document.createElement('canvas');
-      var rs = s, l = Math.max(0, x), t = Math.max(0, y), r = Math.min(W, x + pw * s), b = Math.min(H, y + ph * s);
-      c.width = Math.ceil((r - l) * d); c.height = Math.ceil((b - t) * d);
-      c.style.left = (l - x) / rs + 'px'; c.style.top = (t - y) / rs + 'px';
-      c.style.width = c.width / d / rs + 'px'; c.style.height = c.height / d / rs + 'px';
-      var base = page.getViewport({ scale: 1 }).width;
-      var mine = task = page.render({ canvasContext: c.getContext('2d'), background: 'rgba(0,0,0,0)',
-        viewport: page.getViewport({ scale: pw * rs * d / base, offsetX: (x - l) * d, offsetY: (y - t) * d }) });
-      mine.promise.then(function () {
-        if (closed || mine !== task) return;
-        task = null;
-        stage.appendChild(c);
-        if (canvas) { canvas.remove(); canvas.width = canvas.height = 0; }
-        canvas = c;
-        root.setAttribute('data-ready', rs.toFixed(2));
-      }, function (e) { if (e && e.name !== 'RenderingCancelledException') console.warn(e); });
-    }
-    getPage(url).then(function (p) {
+    getPlan(url).then(function (c) {
       if (closed) return;
-      page = p;
-      var v = p.getViewport({ scale: 1 });
-      ratio = v.width / v.height;
+      ready = true;
+      ratio = c.width / c.height;
+      stage.appendChild(c);
+      img.remove();
       layout();
-    }, function (e) { root.setAttribute('data-error', '1'); console.warn('PDF не открылся, показана картинка:', e); });
+      hint.textContent = HINT;
+      root.setAttribute('data-ready', '1');
+    }, function (e) { hint.textContent = HINT; root.setAttribute('data-error', '1'); console.warn('Чёткий план не открылся, показано превью:', e); });
 
     // жесты: один палец двигает, два приближают, короткое нажатие приближает к точке и обратно
     var pts = {}, moved = false, multi = false, down = null;
     function list() { return Object.keys(pts).map(function (k) { return pts[k]; }); }
     root.addEventListener('pointerdown', function (e) {
       if (e.target.closest('button') || (e.pointerType === 'mouse' && e.button)) return;
-      cancelAnimationFrame(anim); clearTimeout(timer);
+      cancelAnimationFrame(anim);
       try { root.setPointerCapture(e.pointerId); } catch (_) {}
       if (!list().length) { moved = multi = false; down = { x: e.clientX, y: e.clientY }; }
       pts[e.pointerId] = { x: e.clientX, y: e.clientY };
@@ -147,13 +127,12 @@
       delete pts[e.pointerId];
       if (list().length) return;
       if (e.type === 'pointerup' && !moved && !multi) zoomTo(s > 1.05 ? 1 : STEP, e.clientX, e.clientY);
-      else later(80);
     }
     root.addEventListener('pointerup', up);
     root.addEventListener('pointercancel', up);
     root.addEventListener('touchmove', function (e) { e.preventDefault(); }, { passive: false });
     root.addEventListener('gesturestart', function (e) { e.preventDefault(); });
-    root.addEventListener('wheel', function (e) { e.preventDefault(); cancelAnimationFrame(anim); zoomAt(s * Math.exp(-e.deltaY / 400), e.clientX, e.clientY); later(150); }, { passive: false });
+    root.addEventListener('wheel', function (e) { e.preventDefault(); cancelAnimationFrame(anim); zoomAt(s * Math.exp(-e.deltaY / 400), e.clientX, e.clientY); }, { passive: false });
     root.addEventListener('click', function (e) {
       var b = e.target.closest('button');
       if (!b) return;
@@ -163,8 +142,7 @@
     function key(e) { if (e.key === 'Escape') close(); }
     function close() {
       closed = true;
-      clearTimeout(timer); cancelAnimationFrame(anim);
-      if (task) task.cancel();
+      cancelAnimationFrame(anim);
       window.removeEventListener('resize', layout); document.removeEventListener('keydown', key);
       html.style.overflow = oldOv;
       root.remove();
@@ -180,4 +158,14 @@
     var el = e.target.closest && e.target.closest('[data-nsl-plan]');
     if (el) { e.preventDefault(); open(el); }
   });
+
+  function warm() {
+    var els = document.querySelectorAll('[data-nsl-plan]');
+    if (!('IntersectionObserver' in window)) return;
+    var io = new IntersectionObserver(function (en) {
+      en.forEach(function (x) { if (x.isIntersecting) { io.unobserve(x.target); new Image().src = x.target.getAttribute('data-nsl-plan'); } });
+    });
+    els.forEach(function (el) { io.observe(el); });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', warm); else warm();
 })();
