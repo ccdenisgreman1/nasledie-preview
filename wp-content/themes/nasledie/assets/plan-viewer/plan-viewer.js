@@ -1,49 +1,45 @@
-/* Просмотр планировки на весь экран с приближением.
-   Разметка: <div data-nsl-plan="…/plan.webp" data-nsl-plan-preview="…/plan.png">.
-   plan.webp — большая чёткая картинка (4096 px), сделана из векторного PDF: site/tools/plan_from_pdf.js.
-   Она рисуется в canvas один раз. При движении и приближении ничего не перерисовывается, поэтому
-   размытых краёв нет. Не заменять canvas на <img>: браузер размывает увеличенный через transform <img>.
-   Картинка загружается заранее, когда план появляется на экране. */
+/* Просмотр планировки на весь экран с приближением, по принципу карт.
+   Разметка: <div data-nsl-plan="…/plans/имя/plan.json">. Папку делает site/tools/plan_from_pdf.js из векторного PDF.
+   На экране один canvas размером с экран. Каждый кадр рисуется из слоёв: base.webp (весь план, 4096 px)
+   и плитки 8192 / 16384 px. Берётся слой не грубее экрана, а приближение ограничено самым подробным слоем,
+   поэтому план не бывает растянут и пикселей не видно. Соседние плитки грузятся заранее. */
 (function () {
   if (window.nslPlanViewer) return;
   window.nslPlanViewer = true;
-  var MAX = 4, STEP = 2.5, HINT = 'Нажмите на план или разведите пальцы, чтобы приблизить', drawn = {};
+  var MAX = 10, STEP = 3, KEEP = 40, plans = {};
+  var HINT = 'Нажмите на план или разведите пальцы, чтобы приблизить';
 
   function icon(d) { return '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="' + d + '"/></svg>'; }
 
+  function image(src) {
+    return new Promise(function (ok, no) {
+      var im = new Image();
+      im.onload = function () { im.decode ? im.decode().then(function () { ok(im); }, function () { ok(im); }) : ok(im); };
+      im.onerror = function () { no(new Error('не загрузилась ' + src)); };
+      im.src = src;
+    });
+  }
   function getPlan(url) {
-    if (!drawn[url]) {
-      drawn[url] = new Promise(function (ok, no) {
-        var im = new Image();
-        im.onload = function () {
-          var c = document.createElement('canvas');
-          c.width = im.naturalWidth; c.height = im.naturalHeight;
-          c.getContext('2d').drawImage(im, 0, 0);
-          ok(c);
-        };
-        im.onerror = function () { delete drawn[url]; no(new Error('не загрузилась ' + url)); };
-        im.src = url;
-      });
+    if (!plans[url]) {
+      var dir = url.replace(/[^\/]*$/, '');
+      plans[url] = Promise.all([fetch(url).then(function (r) { if (!r.ok) throw new Error(r.status + ' ' + url); return r.json(); }), image(dir + 'base.webp')])
+        .then(function (a) { return { dir: dir, meta: a[0], base: a[1], tiles: new Map() }; });
+      plans[url].catch(function () { delete plans[url]; });
     }
-    return drawn[url];
+    return plans[url];
   }
 
   function open(el) {
-    var url = el.getAttribute('data-nsl-plan'), back = document.activeElement;
-    var root = document.createElement('div');
+    var back = document.activeElement, root = document.createElement('div');
     root.className = 'nsl-pv';
     root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-label', 'Планировка');
-    root.innerHTML = '<div class="nsl-pv__stage"><img alt=""></div>' +
-      '<p class="nsl-pv__hint">Загружаю план…</p>' +
+    root.innerHTML = '<canvas></canvas><p class="nsl-pv__hint">Загружаю план…</p>' +
       '<div class="nsl-pv__bar"><button type="button" data-a="close" aria-label="Закрыть">' + icon('M3 3l12 12M15 3L3 15') + '</button></div>' +
       '<div class="nsl-pv__zoom"><button type="button" data-a="in" aria-label="Приблизить">' + icon('M9 2v14M2 9h14') + '</button>' +
       '<button type="button" data-a="out" aria-label="Отдалить">' + icon('M2 9h14') + '</button></div>';
-    var stage = root.firstChild, img = stage.firstChild, hint = root.querySelector('.nsl-pv__hint');
+    var cv = root.firstChild, g = cv.getContext('2d', { alpha: false }), hint = root.querySelector('.nsl-pv__hint');
     var bIn = root.querySelector('[data-a=in]'), bOut = root.querySelector('[data-a=out]');
-    var W, H, pw, ph, s = 1, x = 0, y = 0, ready = false, anim = 0, closed = false;
-    var ratio = 1.47;
-    img.onload = function () { if (!ready) { ratio = img.naturalWidth / img.naturalHeight; layout(); } };
-    img.src = el.getAttribute('data-nsl-plan-preview');
+    var plan = null, W, H, D, pw, ph, max = MAX, s = 1, x = 0, y = 0, anim = 0, frame = 0, turn = 0, closed = false;
     document.body.appendChild(root);
     var html = document.documentElement, oldOv = html.style.overflow;
     html.style.overflow = 'hidden';
@@ -53,26 +49,71 @@
       x = w <= W ? (W - w) / 2 : Math.min(0, Math.max(W - w, x));
       y = h <= H ? (H - h) / 2 : Math.min(0, Math.max(H - h, y));
     }
-    function draw() {
-      stage.style.transform = 'translate(' + x + 'px,' + y + 'px) scale(' + s + ')';
-      bIn.disabled = s >= MAX; bOut.disabled = s <= 1;
-    }
     function layout() {
-      W = root.clientWidth; H = root.clientHeight;
-      pw = Math.min(W, H * ratio); ph = pw / ratio;
-      stage.style.width = pw + 'px'; stage.style.height = ph + 'px';
-      clamp(); draw();
+      W = root.clientWidth; H = root.clientHeight; D = window.devicePixelRatio || 1;
+      cv.width = Math.round(W * D); cv.height = Math.round(H * D);
+      if (plan) {
+        var L = plan.meta.levels, r = L[0].w / L[0].h;
+        pw = Math.min(W, H * r); ph = pw / r;
+        max = Math.max(1, Math.min(MAX, L[L.length - 1].w / (pw * D)));
+        s = Math.min(s, max);
+        clamp();
+      }
+      draw();
+    }
+    function draw() { if (!frame) frame = requestAnimationFrame(paint); }
+
+    function tile(L, r, c) {
+      var k = r + '_' + c, id = L.w + '/' + k, t = plan.tiles.get(id);
+      if (L.skip[k]) return L.skip[k];
+      if (t) { t.turn = turn; plan.tiles.delete(id); plan.tiles.set(id, t); return t.im; }
+      t = { im: null, turn: turn };
+      plan.tiles.set(id, t);
+      image(plan.dir + id + '.webp').then(function (im) { t.im = im; if (!closed) draw(); }, function () { plan.tiles.delete(id); });
+      return null;
+    }
+    function paint() {
+      frame = 0; turn++;
+      if (closed) return;
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.fillStyle = plan ? plan.meta.bg : '#f2f0f0';
+      g.fillRect(0, 0, cv.width, cv.height);
+      if (!plan) return;
+      g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+      var ox = x * D, oy = y * D, w = pw * s * D, h = ph * s * D, Ls = plan.meta.levels, miss = 0, lv = 0;
+      g.drawImage(plan.base, ox, oy, w, h);
+      while (lv < Ls.length - 1 && Ls[lv].w < w * 0.995) lv++;
+      if (lv) {
+        var L = Ls[lv], T = plan.meta.tile, k = w / L.w, cols = Math.ceil(L.w / T), rows = Math.ceil(L.h / T);
+        var c0 = Math.floor(-ox / k / T), c1 = Math.floor((cv.width - ox) / k / T), r0 = Math.floor(-oy / k / T), r1 = Math.floor((cv.height - oy) / k / T);
+        for (var r = Math.max(0, r0 - 1); r <= Math.min(rows - 1, r1 + 1); r++) {
+          for (var c = Math.max(0, c0 - 1); c <= Math.min(cols - 1, c1 + 1); c++) {
+            var t = tile(L, r, c);
+            if (r < r0 || r > r1 || c < c0 || c > c1) continue;
+            if (!t) { miss++; continue; }
+            // края плиток — по целым пикселям, чтобы между ними не было швов
+            var X = Math.round(ox + c * T * k), Y = Math.round(oy + r * T * k);
+            var X2 = Math.round(ox + Math.min(L.w, (c + 1) * T) * k), Y2 = Math.round(oy + Math.min(L.h, (r + 1) * T) * k);
+            if (typeof t === 'string') { g.fillStyle = t; g.fillRect(X, Y, X2 - X, Y2 - Y); } else g.drawImage(t, X, Y, X2 - X, Y2 - Y);
+          }
+        }
+        // лишнее из памяти убираем, но не то, что нужно этому кадру, иначе плитки грузились бы по кругу
+        plan.tiles.forEach(function (v, id) { if (plan.tiles.size > KEEP && v.im && v.turn !== turn) plan.tiles.delete(id); });
+      }
+      bIn.disabled = s >= max - 0.001; bOut.disabled = s <= 1;
+      root.nsl = { s: s, x: x, y: y, max: max, level: Ls[lv].w, need: Math.round(w), miss: miss, cache: plan.tiles.size };
     }
     function zoomAt(ns, cx, cy) {
-      ns = Math.max(1, Math.min(MAX, ns));
+      if (!plan) return;
+      ns = Math.max(1, Math.min(max, ns));
       x = cx - (cx - x) * ns / s; y = cy - (cy - y) * ns / s; s = ns;
       clamp(); draw();
-      if (s > 1 && ready) hint.classList.add('is-off');
+      if (s > 1) hint.classList.add('is-off');
     }
     function zoomTo(ns, cx, cy) {
       cancelAnimationFrame(anim);
       var from = s, t0 = 0;
-      ns = Math.max(1, Math.min(MAX, ns));
+      ns = Math.max(1, Math.min(max, ns));
       (function tick(t) {
         if (closed) return;
         if (t && !t0) t0 = t;
@@ -81,17 +122,13 @@
         if (k < 1) anim = requestAnimationFrame(tick);
       })(0);
     }
-
-    getPlan(url).then(function (c) {
+    getPlan(el.getAttribute('data-nsl-plan')).then(function (p) {
       if (closed) return;
-      ready = true;
-      ratio = c.width / c.height;
-      stage.appendChild(c);
-      img.remove();
+      plan = p;
       layout();
       hint.textContent = HINT;
       root.setAttribute('data-ready', '1');
-    }, function (e) { hint.textContent = HINT; root.setAttribute('data-error', '1'); console.warn('Чёткий план не открылся, показано превью:', e); });
+    }, function (e) { hint.textContent = 'Не удалось загрузить план. Закройте и попробуйте ещё раз.'; console.warn(e); });
 
     // жесты: один палец двигает, два приближают, короткое нажатие приближает к точке и обратно
     var pts = {}, moved = false, multi = false, down = null;
@@ -125,14 +162,13 @@
     function up(e) {
       if (!pts[e.pointerId]) return;
       delete pts[e.pointerId];
-      if (list().length) return;
-      if (e.type === 'pointerup' && !moved && !multi) zoomTo(s > 1.05 ? 1 : STEP, e.clientX, e.clientY);
+      if (!list().length && e.type === 'pointerup' && !moved && !multi) zoomTo(s > 1.05 ? 1 : STEP, e.clientX, e.clientY);
     }
     root.addEventListener('pointerup', up);
     root.addEventListener('pointercancel', up);
     root.addEventListener('touchmove', function (e) { e.preventDefault(); }, { passive: false });
     root.addEventListener('gesturestart', function (e) { e.preventDefault(); });
-    root.addEventListener('wheel', function (e) { e.preventDefault(); cancelAnimationFrame(anim); zoomAt(s * Math.exp(-e.deltaY / 400), e.clientX, e.clientY); }, { passive: false });
+    root.addEventListener('wheel', function (e) { e.preventDefault(); cancelAnimationFrame(anim); zoomAt(s * Math.exp(-e.deltaY / (e.ctrlKey ? 100 : 400)), e.clientX, e.clientY); }, { passive: false });
     root.addEventListener('click', function (e) {
       var b = e.target.closest('button');
       if (!b) return;
@@ -142,9 +178,10 @@
     function key(e) { if (e.key === 'Escape') close(); }
     function close() {
       closed = true;
-      cancelAnimationFrame(anim);
+      cancelAnimationFrame(anim); cancelAnimationFrame(frame);
       window.removeEventListener('resize', layout); document.removeEventListener('keydown', key);
       html.style.overflow = oldOv;
+      cv.width = cv.height = 0;
       root.remove();
       if (back && back.focus) back.focus({ preventScroll: true });
     }
@@ -159,13 +196,13 @@
     if (el) { e.preventDefault(); open(el); }
   });
 
+  // общий вид загружается заранее, когда план появляется на экране
   function warm() {
-    var els = document.querySelectorAll('[data-nsl-plan]');
     if (!('IntersectionObserver' in window)) return;
     var io = new IntersectionObserver(function (en) {
-      en.forEach(function (x) { if (x.isIntersecting) { io.unobserve(x.target); new Image().src = x.target.getAttribute('data-nsl-plan'); } });
+      en.forEach(function (v) { if (v.isIntersecting) { io.unobserve(v.target); getPlan(v.target.getAttribute('data-nsl-plan')).catch(function () {}); } });
     });
-    els.forEach(function (el) { io.observe(el); });
+    document.querySelectorAll('[data-nsl-plan]').forEach(function (el) { io.observe(el); });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', warm); else warm();
 })();
