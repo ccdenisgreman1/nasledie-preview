@@ -2,12 +2,33 @@
   var d = document, $ = function (s, r) { return (r || d).querySelector(s); }, $$ = function (s, r) { return [].slice.call((r || d).querySelectorAll(s)); };
   var root = d.documentElement;
 
-  // появление фото
-  if ('IntersectionObserver' in window) {
-    root.classList.add('js');
-    var io = new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('seen'); io.unobserve(e.target); } }); }, { rootMargin: '0px 0px -6% 0px' });
-    $$('.cut').forEach(function (e) { io.observe(e); });
+  // Загрузка фото: за 3 экрана до появления, а когда страница готова, остальные догружаются по порядку, по 3 сразу.
+  // При экономии трафика и медленной связи работает только первое правило.
+  root.classList.add('js');
+  var cuts = $$('.cut img'), conn = navigator.connection || {};
+  function wake(im) {
+    if (im.dataset.srcset) { im.srcset = im.dataset.srcset; im.src = im.dataset.src; delete im.dataset.srcset; delete im.dataset.src; }
+    im.loading = 'eager';
   }
+  cuts.forEach(function (im) {
+    function ok() { im.classList.add('ok'); }
+    if (im.complete && im.naturalWidth) ok(); else { im.addEventListener('load', ok); im.addEventListener('error', ok); }
+  });
+  if ('IntersectionObserver' in window) {
+    var io = new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) { io.unobserve(e.target); wake($('img', e.target)); } }); }, { rootMargin: '300% 0px' });
+    $$('.cut').forEach(function (e) { io.observe(e); });
+  } else cuts.forEach(wake);
+  function rest() {
+    if (conn.saveData || /2g|3g/.test(conn.effectiveType || '')) return;
+    var q = $$('.hero .ph img').concat(cuts, $$('.serv .pic img'));
+    function next() {
+      var im = q.shift(); if (!im) return;
+      if (im.complete && im.naturalWidth && !im.dataset.srcset) return next();
+      im.addEventListener('load', next, { once: true }); im.addEventListener('error', next, { once: true }); wake(im);
+    }
+    next(); next(); next();
+  }
+  if (d.readyState === 'complete') rest(); else addEventListener('load', rest);
 
   // шапка: прозрачная на фото, прячется при прокрутке вниз, возвращается при прокрутке вверх
   var top = $('.top'), photo = $('.hero,.vh'), last = window.scrollY, dir = 0;
@@ -20,18 +41,59 @@
   }
   addEventListener('scroll', head, { passive: true }); addEventListener('resize', head); head();
 
-  // главная: название виллы переключает фото первого экрана
-  var hero = $$('.hero li a'), phs = $$('.hero .ph');
-  hero.forEach(function (a, i) {
-    function on() {
-      var im = $('img', phs[i]);
-      if (im.dataset.srcset) { im.srcset = im.dataset.srcset; im.src = im.dataset.src; delete im.dataset.srcset; }
-      function show() { if (!a.classList.contains('is')) return; phs.forEach(function (p, k) { p.classList.toggle('is', k === i); }); }
-      hero.forEach(function (b) { b.classList.toggle('is', b === a); });
-      im.decode ? im.decode().then(show, show) : show();
+  // Главная: снимки вилл сменяют друг друга по мере прокрутки, название в списке подсвечивается следом.
+  // Остановились между двумя виллами: кадр сам доезжает до ближайшей. Наведение на название показывает эту виллу.
+  // Прокрутку страницы не перехватываем. При «уменьшить движение» остаётся простая смена по наведению.
+  var heroBox = $('.hero');
+  if (heroBox) {
+    var hero = $$('.hero li a'), phs = $$('.hero .ph'), pos = 0, goal = 0, hov = -1, raf = 0, idle = 0, prev = 0;
+    var calm = matchMedia('(prefers-reduced-motion:reduce)').matches, N = phs.length;
+    var paint = function () {
+      var on = Math.round(pos);
+      phs.forEach(function (p, i) {
+        var k = i - pos, vis = k > -1 && k < 1;
+        p.classList.toggle('is', vis);
+        if (!vis) return;
+        wake($('img', p));
+        // следующий снимок поднимается снизу и накрывает прежний, оба чуть сдвигаются внутри
+        p.style.transform = 'translate3d(0,' + (k > 0 ? k * 100 : k * 30) + '%,0)';
+        $('img', p).style.transform = 'translate3d(0,' + (k > 0 ? -k * 35 : 0) + '%,0)';
+      });
+      hero.forEach(function (a, i) { a.classList.toggle('is', i === on); });
+    };
+    var tick = function (now) {
+      var dt = Math.max(1, Math.min(50, now - prev)); prev = now;
+      pos += (goal - pos) * (1 - Math.exp(-dt / 170));
+      if (Math.abs(goal - pos) < .0008) { pos = goal; raf = 0; } else raf = requestAnimationFrame(tick);
+      paint();
+    };
+    var glide = function (g) {
+      goal = g;
+      if (calm) { pos = Math.round(g); return paint(); }
+      if (!raf && goal !== pos) { prev = performance.now(); raf = requestAnimationFrame(tick); }
+    };
+    // место прокрутки в виллах: у каждой есть участок покоя, между ними плавный ход
+    var place = function () {
+      var len = heroBox.offsetHeight - innerHeight, q = len > 0 ? Math.max(0, Math.min(1, scrollY / len)) * (N - 1) : 0;
+      var i = Math.min(N - 2, Math.floor(q)), f = Math.max(0, Math.min(1, (q - i - .2) / .6));
+      return i + f * f * (3 - 2 * f);
+    };
+    if (!calm) {
+      heroBox.classList.add('run');
+      addEventListener('scroll', function () {
+        if (scrollY > heroBox.offsetHeight && pos === N - 1) return;
+        hov = -1; glide(place()); clearTimeout(idle);
+        idle = setTimeout(function () { if (hov < 0) glide(Math.round(place())); }, 180);
+      }, { passive: true });
+      pos = goal = Math.round(place());
     }
-    a.addEventListener('mouseenter', on); a.addEventListener('focus', on);
-  });
+    paint();
+    hero.forEach(function (a, i) {
+      a.addEventListener('mouseenter', function () { hov = i; glide(i); });
+      a.addEventListener('focus', function () { if (a.matches(':focus-visible')) { hov = i; glide(i); } });
+    });
+    $('.hero ul').addEventListener('mouseleave', function () { if (hov >= 0 && !calm) { hov = -1; glide(Math.round(place())); } });
+  }
 
   // услуги: открыт один пункт, рядом его картинка
   var acc = $$('.acc section');
@@ -77,20 +139,21 @@
     t.addEventListener('keydown', function (e) { var s = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (s) floor(tabs[(i + s + tabs.length) % tabs.length], true); });
   });
 
-  // план приближается под курсором; если есть слои из PDF, по нажатию открывается на весь экран
-  $$('.sheet').forEach(function (s) {
-    var pic = $('.pic', s), k = +s.dataset.zoom || 2, big = s.dataset.big, loaded;
-    s.addEventListener('mouseenter', function () {
-      s.classList.add('zoomed');
-      if (big && !loaded) { loaded = new Image(); loaded.onload = function () { pic.style.backgroundImage = 'url("' + big + '")'; }; loaded.src = big; }
-    });
-    s.addEventListener('mousemove', function (e) {
-      if (e.target.closest('button')) return;
+  // план приближается по нажатию (не по наведению: иначе он срабатывал бы посреди прокрутки) и следует за курсором.
+  // Планы из PDF (.big) по нажатию открывает на весь экран plan-viewer.js
+  $$('.sheet:not(.big)').forEach(function (s) {
+    var pic = $('.pic', s), k = +s.dataset.zoom || 2;
+    function at(e) {
       var r = s.getBoundingClientRect();
       pic.style.transformOrigin = ((e.clientX - r.left) / r.width * 100) + '% ' + ((e.clientY - r.top) / r.height * 100) + '%';
-      pic.style.transform = 'scale(' + k + ')';
+    }
+    function off() { s.classList.remove('zoomed'); pic.style.transform = ''; }
+    s.addEventListener('click', function (e) {
+      if (s.classList.contains('zoomed')) return off();
+      at(e); s.classList.add('zoomed'); pic.style.transform = 'scale(' + k + ')';
     });
-    s.addEventListener('mouseleave', function () { s.classList.remove('zoomed'); pic.style.transform = ''; });
+    s.addEventListener('mousemove', function (e) { if (s.classList.contains('zoomed')) at(e); });
+    s.addEventListener('mouseleave', off);
   });
 
   // просмотр кадров галереи
@@ -102,7 +165,10 @@
     d.body.appendChild(lb);
     var im = $('img', lb), go = function (n) {
       cur = (n + shots.length) % shots.length; var t = $('img', shots[cur]);
-      im.src = shots[cur].dataset.full; im.alt = t.alt; $('.ct', lb).textContent = (cur + 1) + ' / ' + shots.length;
+      var full = shots[cur].dataset.full, big = new Image(), me = cur;
+      wake(t); im.src = t.currentSrc || full; im.alt = t.alt; // сразу кадр со страницы, затем полный размер
+      big.onload = function () { if (me === cur) { im.src = full; [1, -1].forEach(function (k) { new Image().src = shots[(me + k + shots.length) % shots.length].dataset.full; }); } };
+      big.src = full; $('.ct', lb).textContent = (cur + 1) + ' / ' + shots.length;
     };
     shots.forEach(function (b, i) { b.addEventListener('click', function () { go(i); lb.showModal(); root.style.overflow = 'hidden'; }); });
     $('.p', lb).onclick = function () { go(cur - 1); }; $('.n', lb).onclick = function () { go(cur + 1); }; $('.x', lb).onclick = function () { lb.close(); };

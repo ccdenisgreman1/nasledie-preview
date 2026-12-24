@@ -55,11 +55,16 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 .top:focus-within{transform:none}
 
 /* главная: первый экран */
-.hero{position:relative;height:100vh;height:100svh;min-height:600px;color:var(--linen);background:var(--oak);overflow:hidden}
-.hero .ph{position:absolute;inset:0;opacity:0;transition:opacity 1.1s ease}
-.hero .ph.is{opacity:1}
+.hero{position:relative;color:var(--linen);background:var(--oak)}
+.hero .in{position:relative;height:100vh;height:100svh;min-height:600px;overflow:hidden}
+/* прокрутка вилл: экран закреплён, пока снимки сменяют друг друга; высоту .hero задаёт число вилл --n */
+.hero.run{height:calc(100vh + (var(--n) - 1)*75vh);min-height:calc(600px + (var(--n) - 1)*75vh)}
+.hero.run .in{position:sticky;top:0}
+.hero .ph{position:absolute;inset:0;overflow:hidden;visibility:hidden;background-size:cover}
+.hero .ph.is{visibility:visible}
+.hero.run .ph,.hero.run .ph img{will-change:transform}
 .hero .ph img{width:100%;height:100%;object-fit:cover}
-.hero::after{content:"";position:absolute;inset:0;background:linear-gradient(rgba(48,43,41,.42),rgba(48,43,41,0) 24%,rgba(48,43,41,0) 48%,rgba(48,43,41,.72))}
+.hero .in::after{content:"";position:absolute;inset:0;background:linear-gradient(rgba(48,43,41,.42),rgba(48,43,41,0) 24%,rgba(48,43,41,0) 48%,rgba(48,43,41,.72))}
 .hero .wrap{position:absolute;z-index:1;inset:auto 0 0;padding-bottom:var(--m);align-items:end}
 .hero h1{grid-column:1/8;font:400 var(--t-l)/1.12 Optima,serif;text-wrap:balance}
 .hero ul{grid-column:9/13;display:grid}
@@ -70,7 +75,7 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 
 /* карточка проекта */
 .card{display:block}
-.card .im,.zoom{overflow:hidden;background:var(--stone)}
+.card .im{overflow:hidden;background-color:var(--stone)}
 .card img{height:100%;object-fit:cover;transition:transform 1.4s var(--ease)}
 .card:hover img{transform:scale(1.025)}
 .card .cap{display:flex;gap:.9em;padding-top:.8em;font:400 var(--t-s)/1.25 Optima,serif}
@@ -119,9 +124,10 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 .about-t{padding-top:clamp(36px,3.6vw,72px)}
 .about-t p{grid-column:5/13;font:400 var(--t-l)/1.22 Optima,serif;text-wrap:pretty}
 .about-t .chip{grid-column:1/5}
+.about-t .btn{grid-column:5/13;justify-self:start;margin-top:clamp(28px,2.6vw,48px)}
 
 /* первый экран виллы: фото едет вместе с текстом, отступ после текста одинаковый на любом экране */
-.vh{position:relative;color:var(--linen);background:var(--oak);overflow:hidden}
+.vh{position:relative;color:var(--linen);background-color:var(--oak);overflow:hidden}
 .vh>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .vh::before{content:"";position:absolute;inset:0;z-index:1;background:linear-gradient(rgba(48,43,41,.42),rgba(48,43,41,.06) 240px,rgba(48,43,41,.04) 38%,rgba(48,43,41,.7) 74%,rgba(48,43,41,.82))}
 .vh>.wrap{position:relative;z-index:2}
@@ -139,7 +145,7 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 /* галерея: в ряду кадры одной высоты, без обрезки */
 .gal{display:grid;gap:var(--g)}
 .gal .r{display:flex;gap:var(--g)}
-.gal button{display:block;flex:var(--r) 1 0;min-width:0;aspect-ratio:var(--r);background:var(--stone);overflow:hidden;cursor:zoom-in}
+.gal button{display:block;flex:var(--r) 1 0;min-width:0;aspect-ratio:var(--r);background-color:var(--stone);overflow:hidden;cursor:zoom-in}
 .gal img{width:100%;height:100%;object-fit:cover}
 .gal .bleed{margin-inline:calc(var(--m)*-1)}
 .gal .narrow{padding-left:calc((100% + var(--g))/3)}
@@ -149,11 +155,16 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 .seg button{font:400 var(--t-c)/1 Optima,serif;padding:.72em 1.3em .68em;border-radius:3px}
 .seg [aria-selected=true],.seg [aria-pressed=true]{background:var(--sand)}
 .head .seg{grid-column:5/13;justify-self:start}
-.plan{align-items:start}
+/* лист плана одной высоты со списком и едет вместе с ним: закреплённый лист дёргался при прокрутке */
+.plan{align-items:stretch}
 .plan[hidden]{display:none}
-.plan .sheet{grid-column:1/9;position:sticky;top:clamp(88px,7vw,120px);background:var(--linen);border-radius:4px;overflow:hidden;aspect-ratio:var(--ar,1.3)}
+.plan .sheet{grid-column:1/9;position:relative;background:var(--linen);border-radius:4px;overflow:hidden}
+/* пропорции держит распорка: aspect-ratio на самом листе при растянутой высоте увеличивал бы его ширину */
+.plan .sheet::before{content:"";display:block;aspect-ratio:var(--ar,1.3)}
 .sheet .pic{position:absolute;inset:4%;background:center/contain no-repeat;transition:transform .35s var(--ease)}
-.sheet.big{cursor:zoom-in;background-size:0 0!important}
+.sheet{cursor:zoom-in}
+.sheet.zoomed{cursor:zoom-out}
+.sheet.big{background-size:0 0!important}
 .sheet.zoomed .pic{transition-duration:.12s}
 .sheet .hint{position:absolute;left:1.2em;bottom:1em;color:var(--mute);font-size:var(--t-c);transition:opacity .3s;pointer-events:none}
 .sheet.zoomed .hint{opacity:0}
@@ -243,7 +254,9 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 .lb .x{right:0;top:0}.lb .p{left:0;top:50%;translate:0 -50%}.lb .n{right:0;top:50%;translate:0 -50%}
 .lb .ct{position:absolute;left:var(--m);bottom:1.4em;font-family:Optima,serif}
 
-/* появление фото: шторка один раз. Без JS и при «уменьшить движение» всё видно сразу */
-.js .cut>*{clip-path:inset(100% 0 0 0);transition:clip-path 1.2s var(--ease),transform 1.4s var(--ease)}
-.js .cut.seen>*{clip-path:inset(0)}
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important;scroll-behavior:auto!important}.js .cut>*{clip-path:none}}
+/* пока фото грузится, на его месте размытый эскиз; без JS фото видно сразу */
+.cut,.vh{background-size:cover;background-position:center}
+.cut{overflow:hidden}
+.js .cut img{opacity:0;transition:opacity .45s ease,transform 1.4s var(--ease)}
+.js .cut img.ok{opacity:1}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important;scroll-behavior:auto!important}}
