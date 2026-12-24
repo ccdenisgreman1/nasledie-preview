@@ -41,58 +41,68 @@
   }
   addEventListener('scroll', head, { passive: true }); addEventListener('resize', head); head();
 
-  // Главная: снимки вилл сменяют друг друга по мере прокрутки, название в списке подсвечивается следом.
-  // Остановились между двумя виллами: кадр сам доезжает до ближайшей. Наведение на название показывает эту виллу.
-  // Прокрутку страницы не перехватываем. При «уменьшить движение» остаётся простая смена по наведению.
+  // Главная: снимки вилл сами едут вбок по кругу, название в списке подсвечивается следом.
+  // Прокрутка страницы на ленту не влияет. Лента ждёт, пока курсор или фокус на списке, пока экран не виден
+  // или вкладка скрыта. При «уменьшить движение» сама не едет, снимок меняется по наведению на название.
   var heroBox = $('.hero');
   if (heroBox) {
-    var hero = $$('.hero li a'), phs = $$('.hero .ph'), pos = 0, goal = 0, hov = -1, raf = 0, idle = 0, prev = 0;
-    var calm = matchMedia('(prefers-reduced-motion:reduce)').matches, N = phs.length;
+    var EVERY = 6000, SLIDE = 1600; // EVERY совпадает с длительностью hero-line в desktop.css
+    var hero = $$('.hero li a'), phs = $$('.hero .ph'), list = $('.hero ul'), N = phs.length;
+    var pos = 0, from = 0, goal = 0, t0 = 0, raf = 0, timer = 0, hold = false, seen = true, soft = false;
+    var calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
     var paint = function () {
-      var on = Math.round(pos);
       phs.forEach(function (p, i) {
-        var k = i - pos, vis = k > -1 && k < 1;
+        var k = ((i - pos) % N + N) % N; if (k > N - 1) k -= N; // место снимка: 0 на экране, 1 справа, −1 слева
+        var vis = k > -1 && k < 1;
         p.classList.toggle('is', vis);
         if (!vis) return;
         wake($('img', p));
-        // следующий снимок поднимается снизу и накрывает прежний, оба чуть сдвигаются внутри
-        p.style.transform = 'translate3d(0,' + (k > 0 ? k * 100 : k * 30) + '%,0)';
-        $('img', p).style.transform = 'translate3d(0,' + (k > 0 ? -k * 35 : 0) + '%,0)';
+        // следующий снимок выезжает справа и накрывает прежний, оба чуть сдвигаются внутри
+        p.style.zIndex = k > 0 ? 1 : 0;
+        p.style.transform = 'translate3d(' + (k > 0 ? k * 100 : k * 30) + '%,0,0)';
+        $('img', p).style.transform = 'translate3d(' + (k > 0 ? -k * 35 : 0) + '%,0,0)';
       });
-      hero.forEach(function (a, i) { a.classList.toggle('is', i === on); });
     };
     var tick = function (now) {
-      var dt = Math.max(1, Math.min(50, now - prev)); prev = now;
-      pos += (goal - pos) * (1 - Math.exp(-dt / 170));
-      if (Math.abs(goal - pos) < .0008) { pos = goal; raf = 0; } else raf = requestAnimationFrame(tick);
+      var f = Math.max(0, Math.min(1, (now - t0) / SLIDE));
+      pos = from + (goal - from) * (soft ? 1 - Math.pow(1 - f, 3) : f < .5 ? 4 * f * f * f : 1 - Math.pow(2 - 2 * f, 3) / 2);
+      raf = f < 1 ? requestAnimationFrame(tick) : 0;
+      if (!raf) pos = goal = (goal % N + N) % N;
       paint();
     };
     var glide = function (g) {
-      goal = g;
-      if (calm) { pos = Math.round(g); return paint(); }
-      if (!raf && goal !== pos) { prev = performance.now(); raf = requestAnimationFrame(tick); }
+      var on = (g % N + N) % N;
+      hero.forEach(function (a, i) { a.classList.toggle('is', i === on); });
+      if (calm) { pos = goal = on; return paint(); }
+      if (g === goal) return;
+      soft = !!raf; from = pos; goal = g; t0 = performance.now(); // сменили цель на ходу — без нового разгона
+      if (!raf) raf = requestAnimationFrame(tick);
     };
-    // место прокрутки в виллах: у каждой есть участок покоя, между ними плавный ход
-    var place = function () {
-      var len = heroBox.offsetHeight - innerHeight, q = len > 0 ? Math.max(0, Math.min(1, scrollY / len)) * (N - 1) : 0;
-      var i = Math.min(N - 2, Math.floor(q)), f = Math.max(0, Math.min(1, (q - i - .2) / .6));
-      return i + f * f * (3 - 2 * f);
+    var wait = function () {
+      clearTimeout(timer); heroBox.classList.remove('run');
+      if (calm || hold || !seen || d.hidden) return;
+      void heroBox.offsetWidth; heroBox.classList.add('run'); // линия у названия начинает заполняться заново
+      timer = setTimeout(function step() {
+        var im = $('img', phs[(goal + 1) % N]); wake(im);
+        if (!im.complete) { timer = setTimeout(step, 300); return; } // не показываем незагруженный снимок
+        glide(goal + 1); wait();
+      }, EVERY);
     };
-    if (!calm) {
-      heroBox.classList.add('run');
-      addEventListener('scroll', function () {
-        if (scrollY > heroBox.offsetHeight && pos === N - 1) return;
-        hov = -1; glide(place()); clearTimeout(idle);
-        idle = setTimeout(function () { if (hov < 0) glide(Math.round(place())); }, 180);
-      }, { passive: true });
-      pos = goal = Math.round(place());
-    }
-    paint();
     hero.forEach(function (a, i) {
-      a.addEventListener('mouseenter', function () { hov = i; glide(i); });
-      a.addEventListener('focus', function () { if (a.matches(':focus-visible')) { hov = i; glide(i); } });
+      function show() {
+        hold = true; wait();
+        var k = ((i - goal) % N + N) % N; glide(goal + (k > N / 2 ? k - N : k)); // к нужной вилле коротким путём
+      }
+      a.addEventListener('mouseenter', show);
+      a.addEventListener('focus', function () { if (a.matches(':focus-visible')) show(); });
     });
-    $('.hero ul').addEventListener('mouseleave', function () { if (hov >= 0 && !calm) { hov = -1; glide(Math.round(place())); } });
+    var go = function () { if (hold) { hold = false; wait(); } };
+    list.addEventListener('mouseleave', go);
+    list.addEventListener('focusout', function (e) { if (!list.contains(e.relatedTarget) && !list.matches(':hover')) go(); });
+    d.addEventListener('visibilitychange', wait);
+    if ('IntersectionObserver' in window) new IntersectionObserver(function (e) { var s = e[e.length - 1].isIntersecting; if (s !== seen) { seen = s; wait(); } }, { threshold: .15 }).observe(heroBox);
+    paint();
+    if (d.readyState === 'complete') wait(); else addEventListener('load', wait);
   }
 
   // услуги: открыт один пункт, рядом его картинка
