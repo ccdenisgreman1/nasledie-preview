@@ -21,9 +21,10 @@
   }
   function getPlan(url) {
     if (!plans[url]) {
-      var dir = url.replace(/[^\/]*$/, '');
-      plans[url] = Promise.all([fetch(url).then(function (r) { if (!r.ok) throw new Error(r.status + ' ' + url); return r.json(); }), image(dir + 'base.webp'), image(dir + 'page.webp')])
-        .then(function (a) { return { dir: dir, meta: a[0], base: a[1], page: a[2], tiles: new Map() }; });
+      // ?v=… из адреса plan.json ставим всем файлам плана, чтобы не смешались старые и новые
+      var dir = url.replace(/[^\/]*$/, ''), q = (url.match(/\?.*$/) || [''])[0];
+      plans[url] = Promise.all([fetch(url).then(function (r) { if (!r.ok) throw new Error(r.status + ' ' + url); return r.json(); }), image(dir + 'base.webp' + q), image(dir + 'page.webp' + q)])
+        .then(function (a) { return { dir: dir, q: q, meta: a[0], base: a[1], page: a[2], tiles: new Map() }; });
       plans[url].catch(function () { delete plans[url]; });
     }
     return plans[url];
@@ -44,10 +45,15 @@
     var html = document.documentElement, oldOv = html.style.overflow;
     html.style.overflow = 'hidden';
 
+    // двигать можно в пределах чертежа (box — его границы в долях), а не пустых полей вокруг
+    function fence(p, size, a, b, view) {
+      var from = size * a, len = size * (b - a);
+      return len <= view ? (view - len) / 2 - from : Math.min(-from, Math.max(view - len - from, p));
+    }
     function clamp() {
-      var w = pw * s, h = ph * s;
-      x = w <= W ? (W - w) / 2 : Math.min(0, Math.max(W - w, x));
-      y = h <= H ? (H - h) / 2 : Math.min(0, Math.max(H - h, y));
+      var b = plan.meta.box || [0, 0, 1, 1];
+      x = fence(x, pw * s, b[0], b[2], W);
+      y = fence(y, ph * s, b[1], b[3], H);
     }
     function layout() {
       W = root.clientWidth; H = root.clientHeight; D = window.devicePixelRatio || 1;
@@ -69,7 +75,7 @@
       if (t) { t.turn = turn; plan.tiles.delete(id); plan.tiles.set(id, t); return t.im; }
       t = { im: null, turn: turn };
       plan.tiles.set(id, t);
-      image(plan.dir + id + '.webp').then(function (im) { t.im = im; if (!closed) draw(); }, function () { plan.tiles.delete(id); });
+      image(plan.dir + id + '.webp' + plan.q).then(function (im) { t.im = im; if (!closed) draw(); }, function () { plan.tiles.delete(id); });
       return null;
     }
     function paint() {
@@ -82,7 +88,7 @@
       g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
       var ox = x * D, oy = y * D, w = pw * s * D, h = ph * s * D, Ls = plan.meta.levels, miss = 0, lv = 0;
       // крупную картинку сильно не уменьшаем: тонкие линии рвутся
-      g.drawImage(w <= plan.meta.page.w ? plan.page : plan.base, ox, oy, w, h);
+      g.drawImage(w <= plan.page.naturalWidth ? plan.page : plan.base, ox, oy, w, h);
       while (lv < Ls.length - 1 && Ls[lv].w < w * 0.995) lv++;
       if (lv) {
         var L = Ls[lv], T = plan.meta.tile, k = w / L.w, cols = Math.ceil(L.w / T), rows = Math.ceil(L.h / T);
