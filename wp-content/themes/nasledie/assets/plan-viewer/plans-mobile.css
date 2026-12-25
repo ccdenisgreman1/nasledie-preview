@@ -7,6 +7,8 @@
 .nsl-plans .nsl-seg [aria-selected=true]{background:#e1dedc}
 .nsl-card{position:relative;width:92%;height:392px;margin:0 auto;border-radius:5px;background:#f2f0f0;overflow:hidden}
 .nsl-pic{position:absolute;inset:26px 2.2%;background:center/contain no-repeat}
+/* правый край кнопки там же, где край плюса в «Экспликации»: 4.35% от карточки (92% экрана) и поле самого знака */
+.nsl-plans .nsl-plan-btn{right:calc(4vw + 1.5px);top:calc(4vw + 1.5px)}
 .nsl-ex{width:92%;margin:10px auto 0;border-radius:5px;background:#f2f0f0}
 .nsl-plans .nsl-ex__t{display:flex;justify-content:space-between;align-items:center;width:100%;height:60px;padding:0 4.35%;background:none;text-align:left;font-family:var(--t-headline-font,Arial);font-size:17px;line-height:1.2}
 .nsl-ex__t i{font-style:normal;font-size:18px;line-height:1;transition:transform .3s}
