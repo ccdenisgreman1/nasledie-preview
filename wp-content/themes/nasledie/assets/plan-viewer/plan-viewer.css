@@ -1,12 +1,16 @@
 /* Просмотр планировки: PDF поверх страницы. Цвета — из палитры сайта. */
 [data-nsl-plan]{cursor:zoom-in;-webkit-tap-highlight-color:transparent}
-.nsl-plan-btn{position:absolute;right:0;bottom:-52px;width:36px;height:36px;padding:0;border:0;border-radius:5px;background:#e1dedc;color:#302b29;cursor:pointer;display:flex;align-items:center;justify-content:center;-webkit-tap-highlight-color:transparent}
 .nsl-pv{position:fixed;inset:0;z-index:2147483000;background:#f2f0f0;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;cursor:grab;font-family:'SuisseIntl',Arial,sans-serif;color:#302b29}
 .nsl-pv canvas{position:absolute;left:0;top:0;width:100%;height:100%;display:block}
-.nsl-pv__bar{position:absolute;right:18px;top:calc(18px + env(safe-area-inset-top,0px))}
-.nsl-pv__zoom{position:absolute;right:18px;bottom:calc(24px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:8px}
 .nsl-pv:focus{outline:none}
-.nsl-pv button{width:44px;height:44px;padding:0;border:0;border-radius:5px;background:#302b29;color:#f2f0f0;display:flex;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation}
-.nsl-pv button:disabled{opacity:.3}
-.nsl-pv__hint{position:absolute;left:18px;right:80px;bottom:calc(36px + env(safe-area-inset-bottom,0px));margin:0;font-size:14px;line-height:19px;pointer-events:none;transition:opacity .3s}
-.nsl-pv__hint.is-off{opacity:0}
+/* кнопка на листе плана: справа вверху, скругление как у плашки этажа */
+.nsl-plan-btn{position:absolute;right:14px;top:14px;width:30px;height:30px;padding:0;border:0;border-radius:2px;background:#e1dedc;color:#302b29;cursor:pointer;display:flex;align-items:center;justify-content:center;-webkit-tap-highlight-color:transparent}
+.nsl-pv__bar{position:absolute;right:16px;top:calc(16px + env(safe-area-inset-top,0px));display:flex;gap:6px}
+.nsl-pv button{position:relative;width:36px;height:36px;padding:0;border:0;border-radius:2px;background:#e1dedc;color:#302b29;display:flex;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+/* зона нажатия больше самой кнопки */
+.nsl-pv button::after{content:"";position:absolute;inset:-6px -3px}
+.nsl-pv button:focus-visible{outline:1px solid #302b29;outline-offset:2px}
+.nsl-pv__name{position:absolute;left:0;right:0;bottom:calc(64px + env(safe-area-inset-bottom,0px));margin:0;text-align:center;font-family:'OptimaLTCYR-Roman',Optima,serif;font-size:16px;line-height:1.2;text-transform:uppercase;pointer-events:none;transition:opacity .2s}
+.nsl-pv__name.is-off{opacity:0}
+@media (min-width:700px),(max-height:500px){.nsl-pv__name{bottom:calc(32px + env(safe-area-inset-bottom,0px))}}
+.nsl-pv__say{position:absolute;left:24px;right:24px;bottom:calc(28px + env(safe-area-inset-bottom,0px));margin:0;text-align:center;font-size:14px;line-height:19px;pointer-events:none}

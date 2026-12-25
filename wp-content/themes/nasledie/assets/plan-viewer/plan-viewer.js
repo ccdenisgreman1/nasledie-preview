@@ -7,7 +7,6 @@
   if (window.nslPlanViewer) return;
   window.nslPlanViewer = true;
   var MAX = 10, STEP = 3, KEEP = 40, plans = {};
-  var HINT = 'Нажмите на план или разведите пальцы, чтобы приблизить';
 
   function icon(d) { return '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="' + d + '"/></svg>'; }
 
@@ -34,12 +33,13 @@
     var back = document.activeElement, root = document.createElement('div');
     root.className = 'nsl-pv';
     root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-label', 'Планировка');
-    root.innerHTML = '<canvas></canvas><p class="nsl-pv__hint">Загружаю план…</p>' +
-      '<div class="nsl-pv__bar"><button type="button" data-a="close" aria-label="Закрыть">' + icon('M3 3l12 12M15 3L3 15') + '</button></div>' +
-      '<div class="nsl-pv__zoom"><button type="button" data-a="in" aria-label="Приблизить">' + icon('M9 2v14M2 9h14') + '</button>' +
-      '<button type="button" data-a="out" aria-label="Отдалить">' + icon('M2 9h14') + '</button></div>';
-    var cv = root.firstChild, g = cv.getContext('2d', { alpha: false }), hint = root.querySelector('.nsl-pv__hint');
-    var bIn = root.querySelector('[data-a=in]'), bOut = root.querySelector('[data-a=out]');
+    // вид по макету заказчицы от 24.12.2026: лупа и крестик справа вверху, название этажа внизу, без подсказок
+    root.innerHTML = '<canvas></canvas><p class="nsl-pv__name"></p><p class="nsl-pv__say" role="status"></p>' +
+      '<div class="nsl-pv__bar"><button type="button" data-a="zoom" aria-label="Приблизить">' + icon('M14.1 8.05a6.05 6.05 0 1 1-12.1 0a6.05 6.05 0 0 1 12.1 0M12.4 12.4l3.4 3.4') + '</button>' +
+      '<button type="button" data-a="close" aria-label="Закрыть">' + icon('M4.2 4.2l9.6 9.6M13.8 4.2l-9.6 9.6') + '</button></div>';
+    var cv = root.firstChild, g = cv.getContext('2d', { alpha: false }), say = root.querySelector('.nsl-pv__say');
+    var name = root.querySelector('.nsl-pv__name'), bZoom = root.querySelector('[data-a=zoom]');
+    name.textContent = el.getAttribute('data-nsl-title') || '';
     var plan = null, W, H, D, pw, ph, max = MAX, s = 1, x = 0, y = 0, anim = 0, frame = 0, turn = 0, closed = false;
     document.body.appendChild(root);
     var html = document.documentElement, oldOv = html.style.overflow;
@@ -60,7 +60,7 @@
       cv.width = Math.round(W * D); cv.height = Math.round(H * D);
       if (plan) {
         var L = plan.meta.levels, r = L[0].w / L[0].h;
-        pw = Math.min(W, H * r); ph = pw / r;
+        pw = Math.min(W * 0.88, (H - Math.min(200, H * 0.35)) * r); ph = pw / r;
         max = Math.max(1, Math.min(MAX, L[L.length - 1].w / (pw * D)));
         s = Math.min(s, max);
         clamp();
@@ -107,7 +107,9 @@
         // лишнее из памяти убираем, но не то, что нужно этому кадру, иначе плитки грузились бы по кругу
         plan.tiles.forEach(function (v, id) { if (plan.tiles.size > KEEP && v.im && v.turn !== turn) plan.tiles.delete(id); });
       }
-      bIn.disabled = s >= max - 0.001; bOut.disabled = s <= 1;
+      var near = s > 1.05;
+      bZoom.setAttribute('aria-label', near ? 'Показать план целиком' : 'Приблизить');
+      name.classList.toggle('is-off', near);
       root.nsl = { s: s, x: x, y: y, max: max, level: Ls[lv].w, need: Math.round(w), miss: miss, cache: plan.tiles.size };
     }
     function zoomAt(ns, cx, cy) {
@@ -115,27 +117,38 @@
       ns = Math.max(1, Math.min(max, ns));
       x = cx - (cx - x) * ns / s; y = cy - (cy - y) * ns / s; s = ns;
       clamp(); draw();
-      if (s > 1) hint.classList.add('is-off');
     }
+    // плавное приближение: сначала считаем конечное положение, потом едем к нему по прямой.
+    // Если ограничивать края на каждом кадре, план по дороге уезжает вбок рывком.
     function zoomTo(ns, cx, cy) {
+      if (!plan) return;
       cancelAnimationFrame(anim);
-      var from = s, t0 = 0;
+      var s0 = s, x0 = x, y0 = y, t0 = 0;
       ns = Math.max(1, Math.min(max, ns));
-      (function tick(t) {
+      if (Math.abs(ns / s0 - 1) < 0.001) return;
+      x = cx - (cx - x0) * ns / s0; y = cy - (cy - y0) * ns / s0; s = ns;
+      clamp();
+      var x1 = x, y1 = y;
+      s = s0; x = x0; y = y0;
+      anim = requestAnimationFrame(function tick(t) {
         if (closed) return;
-        if (t && !t0) t0 = t;
-        var k = t ? Math.min(1, (t - t0) / 220) : 0;
-        zoomAt(from * Math.pow(ns / from, 1 - Math.pow(1 - k, 3)), cx, cy);
-        if (k < 1) anim = requestAnimationFrame(tick);
-      })(0);
+        if (!t0) t0 = t;
+        var k = Math.min(1, (t - t0) / 320), e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(2 - 2 * k, 3) / 2;
+        s = s0 * Math.pow(ns / s0, e);
+        var p = (s - s0) / (ns - s0);
+        x = x0 + (x1 - x0) * p; y = y0 + (y1 - y0) * p;
+        draw();
+        if (k < 1) anim = requestAnimationFrame(tick); else { s = ns; x = x1; y = y1; }
+      });
     }
+    var wait = setTimeout(function () { say.textContent = 'Загружаю план…'; }, 500);
     getPlan(el.getAttribute('data-nsl-plan')).then(function (p) {
       if (closed) return;
       plan = p;
       layout();
-      hint.textContent = HINT;
+      clearTimeout(wait); say.textContent = '';
       root.setAttribute('data-ready', '1');
-    }, function (e) { hint.textContent = 'Не удалось загрузить план. Закройте и попробуйте ещё раз.'; console.warn(e); });
+    }, function (e) { clearTimeout(wait); say.textContent = 'Не удалось загрузить план. Закройте и попробуйте ещё раз.'; console.warn(e); });
 
     // жесты: один палец двигает, два приближают, короткое нажатие приближает к точке и обратно
     var pts = {}, moved = false, multi = false, down = null;
@@ -180,7 +193,7 @@
       var b = e.target.closest('button');
       if (!b) return;
       var a = b.getAttribute('data-a');
-      if (a === 'close') close(); else zoomTo(a === 'in' ? s * 1.8 : s / 1.8, W / 2, H / 2);
+      if (a === 'close') close(); else zoomTo(s > 1.05 ? 1 : STEP, W / 2, H / 2);
     });
     function key(e) { if (e.key === 'Escape') close(); }
     function close() {
@@ -200,7 +213,7 @@
 
   document.addEventListener('click', function (e) {
     var el = e.target.closest && e.target.closest('[data-nsl-plan]');
-    if (el) { e.preventDefault(); open(el); }
+    if (el && !document.querySelector('.nsl-pv')) { e.preventDefault(); open(el); }
   });
 
   // общий вид загружается заранее, когда план появляется на экране
@@ -215,11 +228,12 @@
   function pageZoom() {
     var big = window.visualViewport.scale > 1.3;
     document.querySelectorAll('[data-nsl-plan]').forEach(function (el) {
+      el = el.querySelector('.nsl-pic, .pic') || el;
       if (big === !!el.nslBig) return;
       if (!big) { el.nslBig = false; el.style.backgroundImage = el.nslBg; return; }
       if (el.nslWait) return;
       el.nslWait = true;
-      getPlan(el.getAttribute('data-nsl-plan')).then(function (p) {
+      getPlan(el.closest('[data-nsl-plan]').getAttribute('data-nsl-plan')).then(function (p) {
         el.nslWait = false;
         if (el.nslBig || window.visualViewport.scale <= 1.3) return;
         el.nslBig = true; el.nslBg = el.style.backgroundImage;

@@ -1,0 +1,16 @@
+/* Блок «Планировка» на мобильных страницах вилл. Размеры с Tilda, кнопка по макету от 24.12.2026. */
+.nsl-plans{background:#e1dedc;padding:10px 0 0;color:#302b29;font-family:var(--t-text-font,Arial)}
+.nsl-plans [hidden]{display:none!important}
+.nsl-plans button{box-sizing:border-box;font:inherit;color:inherit;border:0;margin:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.nsl-seg{display:flex;gap:4px;width:max-content;margin:90px auto 50px;padding:4px;border-radius:4px;background:#f2f0f0}
+.nsl-plans .nsl-seg button{width:93px;height:34px;padding:0;border-radius:2px;background:transparent;font-family:var(--t-headline-font,Arial);font-size:13px;line-height:1.55;transition:background-color .2s}
+.nsl-plans .nsl-seg [aria-selected=true]{background:#e1dedc}
+.nsl-card{position:relative;width:92%;height:392px;margin:0 auto;border-radius:5px;background:#f2f0f0;overflow:hidden}
+.nsl-pic{position:absolute;inset:26px 2.2%;background:center/contain no-repeat}
+.nsl-ex{width:92%;margin:10px auto 0;border-radius:5px;background:#f2f0f0}
+.nsl-plans .nsl-ex__t{display:flex;justify-content:space-between;align-items:center;width:100%;height:60px;padding:0 4.35%;background:none;text-align:left;font-family:var(--t-headline-font,Arial);font-size:17px;line-height:1.2}
+.nsl-ex__t i{font-style:normal;font-size:18px;line-height:1;transition:transform .3s}
+.nsl-ex__t[aria-expanded=true] i{transform:rotate(45deg)}
+.nsl-ex ul{list-style:none;margin:0;padding:1px 4.35% 13px}
+.nsl-ex li{display:grid;grid-template-columns:14.3% 1fr auto;height:32px;align-items:center;font-size:13px;line-height:1.25;border-bottom:1px solid rgba(191,190,189,.6)}
+.nsl-ex li:last-child{border:0}

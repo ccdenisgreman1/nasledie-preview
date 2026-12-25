@@ -149,22 +149,7 @@
     t.addEventListener('keydown', function (e) { var s = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (s) floor(tabs[(i + s + tabs.length) % tabs.length], true); });
   });
 
-  // план приближается по нажатию (не по наведению: иначе он срабатывал бы посреди прокрутки) и следует за курсором.
-  // Планы из PDF (.big) по нажатию открывает на весь экран plan-viewer.js
-  $$('.sheet:not(.big)').forEach(function (s) {
-    var pic = $('.pic', s), k = +s.dataset.zoom || 2;
-    function at(e) {
-      var r = s.getBoundingClientRect();
-      pic.style.transformOrigin = ((e.clientX - r.left) / r.width * 100) + '% ' + ((e.clientY - r.top) / r.height * 100) + '%';
-    }
-    function off() { s.classList.remove('zoomed'); pic.style.transform = ''; }
-    s.addEventListener('click', function (e) {
-      if (s.classList.contains('zoomed')) return off();
-      at(e); s.classList.add('zoomed'); pic.style.transform = 'scale(' + k + ')';
-    });
-    s.addEventListener('mousemove', function (e) { if (s.classList.contains('zoomed')) at(e); });
-    s.addEventListener('mouseleave', off);
-  });
+  // план по нажатию открывает на весь экран plan-viewer.js
 
   // просмотр кадров галереи
   var shots = $$('.gal button');
